@@ -3,5 +3,5 @@ author=Haru
 description=Chinese Pocket Reader
 bundleID=com.haru.pocket_reader
 version=1.5
-buildNumber=10
+buildNumber=11
 imagePath=img/launcher

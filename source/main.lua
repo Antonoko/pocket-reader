@@ -149,6 +149,12 @@ local dark_mode = false
 
 local prt_tbl = {}
 local arrow_btn_skip_cnt_sensitivity = 100
+
+-- A quick tap can start and finish between two frames.
+local function directionPressed(button)
+    return pd.buttonJustPressed(button) or pd.buttonIsPressed(button)
+end
+
 local current_select_file_index = 1
 
 local reader_page_index_tbl = {}
@@ -415,9 +421,12 @@ local function draw_page(chars, page, font)
     end
 end
 
+-- Keep the current position striped. Only the crank preview target is solid.
+local current_page_font <const> = FONT["font_full_circle_halved"].font
+
 function draw_page_indicator(screen_width, width, y)
     gfx.setImageDrawMode(gfx.kDrawModeCopy)
-    gfx.setFont(FONT["Nontendo_Light"].font)
+    gfx.setFont(current_page_font)
     local auto_page_indicator_string = ""
     if is_auto_page_turn_on then
         auto_page_indicator_string = "AUTO "..auto_page_turn_sec
@@ -441,7 +450,7 @@ function draw_page_indicator_glance(screen_width, width, y)
     indicator_img.glance_hint_B:draw(index_x-14, y+3)
 
     gfx.setImageDrawMode(gfx.kDrawModeFillWhite)
-    gfx.setFont(FONT["font_full_circle_halved"].font)
+    gfx.setFont(current_page_font)
     gfx.drawTextAligned(reader_page_index, index_x, y, kTextAlignment.left)
 
     local index_x2 = mapValue(glance_page_index/#reader_page_index_tbl, 0, 1, (screen_width-width)/2, screen_width-(screen_width-width)/2-70)
@@ -515,13 +524,13 @@ function draw_file_list()
         _scroll_select_file_gridview("previous")
     end
 
-    if pd.buttonIsPressed(pd.kButtonDown) then
+    if directionPressed(pd.kButtonDown) then
         arrow_btn_skip_cnt_sensitivity += 1
         if arrow_btn_skip_cnt_sensitivity > 4 then
             arrow_btn_skip_cnt_sensitivity = 0
             _scroll_select_file_gridview("next")
         end
-    elseif pd.buttonIsPressed(pd.kButtonUp) then
+    elseif directionPressed(pd.kButtonUp) then
         arrow_btn_skip_cnt_sensitivity += 1
         if arrow_btn_skip_cnt_sensitivity > 4 then
             arrow_btn_skip_cnt_sensitivity = 0
@@ -651,7 +660,7 @@ function draw_reader(container_width, container_height, rotation, is_glance_mode
         end
     else
         --reader
-        if pd.buttonIsPressed(pd.kButtonDown) or pd.buttonIsPressed(pd.kButtonRight) then
+        if directionPressed(pd.kButtonDown) or directionPressed(pd.kButtonRight) then
             arrow_btn_skip_cnt_sensitivity += 1
             if arrow_btn_skip_cnt_sensitivity > 10 then
                 arrow_btn_skip_cnt_sensitivity = 0
@@ -661,7 +670,7 @@ function draw_reader(container_width, container_height, rotation, is_glance_mode
                     _update_reader()
                 end
             end
-        elseif pd.buttonIsPressed(pd.kButtonUp) or pd.buttonIsPressed(pd.kButtonLeft) then
+        elseif directionPressed(pd.kButtonUp) or directionPressed(pd.kButtonLeft) then
             arrow_btn_skip_cnt_sensitivity += 1
             if arrow_btn_skip_cnt_sensitivity > 10 then
                 arrow_btn_skip_cnt_sensitivity = 0
@@ -725,7 +734,7 @@ function draw_auto_page_turn_ui()
             auto_page_turn_sec -= 1
         end
     end
-    if pd.buttonIsPressed(pd.kButtonLeft) or pd.buttonIsPressed(pd.kButtonUp) then
+    if directionPressed(pd.kButtonLeft) or directionPressed(pd.kButtonUp) then
         arrow_btn_skip_cnt_sensitivity += 1
         if arrow_btn_skip_cnt_sensitivity > 6 then
             arrow_btn_skip_cnt_sensitivity = 0
@@ -733,7 +742,7 @@ function draw_auto_page_turn_ui()
                 auto_page_turn_sec -= 1
             end
         end
-    elseif pd.buttonIsPressed(pd.kButtonRight) or pd.buttonIsPressed(pd.kButtonDown) then
+    elseif directionPressed(pd.kButtonRight) or directionPressed(pd.kButtonDown) then
         arrow_btn_skip_cnt_sensitivity += 1
         if arrow_btn_skip_cnt_sensitivity > 6 then
             arrow_btn_skip_cnt_sensitivity = 0
@@ -892,7 +901,7 @@ STAGE["reader_glance"] = function()
         end
     end
 
-    if pd.buttonIsPressed(pd.kButtonRight) then
+    if directionPressed(pd.kButtonRight) then
         arrow_btn_skip_cnt_sensitivity += 1
         if arrow_btn_skip_cnt_sensitivity > 4 then
             arrow_btn_skip_cnt_sensitivity = 0
@@ -902,7 +911,7 @@ STAGE["reader_glance"] = function()
                 glance_page_index = #reader_page_index_tbl
             end
         end
-    elseif pd.buttonIsPressed(pd.kButtonLeft) then
+    elseif directionPressed(pd.kButtonLeft) then
         arrow_btn_skip_cnt_sensitivity += 1
         if arrow_btn_skip_cnt_sensitivity > 4 then
             arrow_btn_skip_cnt_sensitivity = 0
