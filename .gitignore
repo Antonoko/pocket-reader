@@ -41,3 +41,5 @@ luac.out
 
 test.ipynb
 pocket_reader.pdx
+# Playdate Simulator runtime files
+.sentry-native/

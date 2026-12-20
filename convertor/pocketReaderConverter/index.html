@@ -33,9 +33,6 @@
                 <i class="fa fa-book text-primary text-2xl"></i>
                 <h1 class="text-xl font-bold text-primary">Pocket Reader 文本转换器</h1>
             </div>
-            <button class="md:hidden text-gray-600" id="menu-toggle">
-                <i class="fa fa-bars text-xl"></i>
-            </button>
         </div>
     </nav>
 
@@ -51,6 +48,7 @@
                         </h3>
                     </div>
                     <div class="p-6">
+                        <p class="text-sm text-gray-600 mb-4">字库缺少的汉字会转为拼音，例如龘 → 【da2】。数字表示声调，ü 写作 v。多音字取字典首音，无法识别的字符显示为 ?。</p>
                         <div id="drop-area" class="border-2 border-dashed border-gray-300 rounded-lg p-10 text-center mb-6 hover:border-primary transition-colors cursor-pointer">
                             <i class="fa fa-cloud-upload text-4xl text-gray-400 mb-4"></i>
                             <p class="text-gray-500 mb-2">拖放您的 TXT 文件到这里，或</p>
@@ -85,6 +83,7 @@
                                     <i class="fa fa-check-circle text-green-500 text-2xl mr-3"></i>
                                     <h4 class="font-medium text-green-800">转换成功！</h4>
                                 </div>
+                                <p id="summary" class="text-sm mb-3"></p>
                                 <div id="output-files" class="space-y-2 mb-4"></div>
                                 <button id="download-all" class="bg-green-600 text-white px-4 py-2 rounded-md hover:bg-green-700 transition-colors">
                                     <i class="fa fa-download mr-2"></i>下载所有文件
@@ -124,6 +123,8 @@
     </footer>
 
     <!-- 脚本 -->
+    <script src="./glyphs.js"></script>
+    <script src="./convert.js"></script>
     <script>
         // 导航栏滚动效果
         const navbar = document.getElementById('navbar');
@@ -135,13 +136,6 @@
                 navbar.classList.add('py-3', 'shadow-md');
                 navbar.classList.remove('py-2', 'shadow-lg');
             }
-        });
-
-        // 移动端菜单
-        const menuToggle = document.getElementById('menu-toggle');
-        const mobileMenu = document.getElementById('mobile-menu');
-        menuToggle.addEventListener('click', () => {
-            mobileMenu.classList.toggle('hidden');
         });
 
         // 文件上传和转换功能
@@ -206,7 +200,7 @@
 
         function handleFile(file) {
             if (!file) return;
-            if (!file.name.endsWith('.txt')) {
+            if (!file.name.toLowerCase().endsWith('.txt')) {
                 showError('请上传 TXT 格式的文件');
                 return;
             }
@@ -215,6 +209,8 @@
                 return;
             }
             
+            conversionError.classList.add('hidden');
+            conversionResult.classList.add('hidden');
             selectedFile = file;
             showFileInfo();
             convertBtn.disabled = false;
@@ -235,8 +231,8 @@
         convertBtn.addEventListener('click', convertFile);
         tryAgain.addEventListener('click', function() {
             conversionError.classList.add('hidden');
-            fileInfo.classList.remove('hidden');
-            convertBtn.disabled = false;
+            if (selectedFile) showFileInfo();
+            convertBtn.disabled = !selectedFile;
         });
 
         function convertFile() {
@@ -247,9 +243,11 @@
             fileInfo.classList.add('hidden');
             convertBtn.disabled = true;
             
+            const file = selectedFile;
             // 读取文件内容
             const reader = new FileReader();
             reader.onload = function(e) {
+                if (file !== selectedFile) return;
                 try {
                     const text = e.target.result;
                     if (!text || text.length === 0) {
@@ -257,10 +255,12 @@
                     }
                     
                     // 转换文件
-                    const convertedFiles = convertTextToPRT(text, selectedFile.name);
+                    const result = convertTextToPRT(text, file.name);
                     
                     // 显示结果
-                    showConversionResult(convertedFiles);
+                    document.getElementById('summary').textContent =
+                        `已转拼音 ${result.replaced} 字，无法识别并替换为 ? 的字符 ${result.unknown} 个。`;
+                    showConversionResult(result.files);
                 } catch (error) {
                     showError(error.message);
                 }
@@ -269,52 +269,6 @@
                 showError('读取文件时发生错误');
             };
             reader.readAsText(selectedFile);
-        }
-
-        function convertTextToPRT(text, originalFileName) {
-            const MAX_CHAR_PER_TXT = 30000;
-            const baseName = originalFileName.replace(/\.txt$/i, '');
-            const files = [];
-            let counter = 0;
-            let counterFile = 1;
-            let currentText = [];
-            
-            for (let i = 0; i < text.length; i++) {
-                currentText.push(text[i]);
-                counter += 1;
-                
-                if (counter > MAX_CHAR_PER_TXT) {
-                    const fileName = counterFile > 1 ? `${baseName}_${counterFile}.PRT` : `${baseName}.PRT`;
-                    const fileContent = createPRTFile(currentText);
-                    files.push({ name: fileName, content: fileContent });
-                    
-                    counterFile += 1;
-                    counter = 0;
-                    currentText = [];
-                }
-            }
-            
-            // 处理剩余文本
-            if (currentText.length > 0) {
-                const fileName = counterFile > 1 ? `${baseName}_${counterFile}.PRT` : `${baseName}.PRT`;
-                const fileContent = createPRTFile(currentText);
-                files.push({ name: fileName, content: fileContent });
-            }
-            
-            return files;
-        }
-
-        function createPRTFile(textArray) {
-            // 模拟原代码中的 turn_str_lst 功能
-            const processedText = textArray.map(char => {
-                if (char === '\n') {
-                    return '\n';
-                }
-                return char;
-            });
-            
-            // 创建 PRT 文件内容（JSON 格式）
-            return JSON.stringify({ text: processedText }, null, 2);
         }
 
         function showConversionResult(files) {

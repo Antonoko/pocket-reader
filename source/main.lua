@@ -162,6 +162,7 @@ local reader_padding = {
     height = 8
 }
 local page_index_cache = {}
+local bookmarks = {}
 local reader_font_selection = "Sans_20"
 local draw_reader_init = false
 local reader_sprite = gfx.sprite.new()
@@ -214,15 +215,6 @@ function get_time_now_as_string()
     return playdate.getTime().hour..":"..minute
 end
 
-function tableContainsKey(tbl, x)
-    for j, v in pairs(tbl) do
-        if j == x then
-            return true
-        end
-    end
-    return false
-end
-
 -- Get a value from a table if it exists or return a default value
 local get_or_default = function (table, key, expectedType, default)
 	local value = table[key]
@@ -241,6 +233,7 @@ end
 function save_state()
 	print("Saving state...")
 	local state = {}
+    state["bookmarks"] = bookmarks
     state["page_index_cache"] = page_index_cache
     state["reader_font_selection"] = reader_font_selection
     state["reader_side_mode"] = reader_side_mode
@@ -265,6 +258,7 @@ function load_state()
 		print("State found!")
 	end
 
+    bookmarks = get_or_default(state, "bookmarks", "table", {})
     page_index_cache = get_or_default(state, "page_index_cache", "table", {})
     reader_font_selection = get_or_default(state, "reader_font_selection", "string", "Sans_20")
     reader_side_mode = get_or_default(state, "reader_side_mode", "boolean", false)
@@ -347,150 +341,83 @@ function is_auto_page_turn_on_switcher()
     end
 end
 
-function draw_text_area(text_tbl, lineheight_factor, char_kerning, font, draw_mode, start_x, start_y, width, height)
-    -- example:
-    -- draw_text_area({"你","好"}, 1.6, 0, gfx.font.new('font/SourceHanSansCN-M-20px'), playdate.graphics.kDrawModeCopy, 0, 0, 300, 200)
-    --
-    -- return:
-    -- char_offset: how many chars has been drawn
+-- Store line starts once. Page drawing uses the same breaks as pagination.
+local line_starts, line_height
+local closing = {["，"]=true, ["。"]=true, ["！"]=true, ["？"]=true,
+    ["、"]=true, ["："]=true, ["；"]=true, ["\u{201D}"]=true, ["》"]=true, ["）"]=true}
 
-    function _findNextSpaceIndex(tbl, index)
-        if index >= #tbl then
-            return -1
+local function paginate(chars, style, width, height)
+    gfx.setFont(style.font)
+    line_height = math.floor(gfx.getTextSize("啊") * style.lineheight + 0.5)
+    local rows = math.max(1, 1 + math.floor((height - style.font:getHeight()) / line_height))
+    line_starts = {1}
+    local glyph_widths = {}
+    local pages = {1}
+    local function measure(c)
+        local w = glyph_widths[c]
+        if not w then
+            w = style.font:getTextWidth(c)
+            glyph_widths[c] = w
         end
-        for i = index + 1, #tbl do
-            if tbl[i] == " " then
-                if i > 12 then  --max line break char length
-                    return -1
-                else
-                    return i
-                end
-            end
-        end
-        return -1
+        return w
     end
 
-    local char_offset = 1
-    local current_x = start_x
-    local current_y = start_y
-    gfx.setFont(font)
-    gfx.setImageDrawMode(draw_mode)
-    local max_zh_char_size = gfx.getTextSize("啊") + char_kerning
-    local lineheight = max_zh_char_size * lineheight_factor
-
-    function _linebreak_offset()
-        current_x = start_x
-        current_y += lineheight
+    local x, i = 0, 1
+    local function new_line(index)
+        if index > #chars then return end
+        if #line_starts % rows == 0 then
+            pages[#pages + 1] = #line_starts + 1
+        end
+        line_starts[#line_starts + 1] = index
+        x = 0
     end
 
-    for key, char in pairs(text_tbl) do
-        if current_y > height - lineheight then
-            break
-        end
-
-        if char == "\n" then
-            _linebreak_offset()
+    while i <= #chars do
+        local c = chars[i]
+        if c == "\n" then
+            new_line(i + 1)
+            i += 1
         else
-            if char == " " then  --word break
-                local next_space_index = _findNextSpaceIndex(text_tbl, key)
-                local word_width = 0
-                if next_space_index > 1 and next_space_index > key then
-                    for i = key+1, next_space_index do
-                        word_width += gfx.getTextSize(text_tbl[i]) + char_kerning
-                    end
-                    if current_x + word_width > width - max_zh_char_size then
-                        _linebreak_offset()
-                    end
+            local last, w = i, measure(c)
+            -- Keep bracketed readings and short Latin words together.
+            if c == "【" or c:match("^[a-zA-Z0-9]$") then
+                while last < #chars and last - i < 16 do
+                    local next_char = chars[last + 1]
+                    local ends = c == "【" and next_char == "】"
+                    if not ends and not next_char:match("^[a-zA-Z0-9]$") then break end
+                    local next_width = measure(next_char)
+                    if w + next_width > width then break end
+                    w += next_width
+                    last += 1
+                    if ends then break end
                 end
             end
-            
-            gfx.drawTextAligned(char, current_x, current_y, kTextAlignment.left)
-            current_x += gfx.getTextSize(char) + char_kerning
+            local required = w
+            if closing[chars[last + 1]] then required += measure(chars[last + 1]) end
+            if x > 0 and x + required > width then new_line(i) end
+            x += w
+            i = last + 1
         end
-        
-        if current_x > width - max_zh_char_size then
-            _linebreak_offset()
-        end
-
-        char_offset += 1
     end
-
-    return char_offset
+    return pages
 end
 
-
-function calc_text_tbl(text_tbl, lineheight_factor, char_kerning, font, width, height)
-
-    function _findNextSpaceIndex(tbl, index)
-        if index >= #tbl then
-            return -1
-        end
-        for i = index + 1, #tbl do
-            if tbl[i] == " " then
-                if i > 12 then  --max line break char length
-                    return -1
-                else
-                    return i
-                end
-            end
-        end
-        return -1
-    end
-
-    local per_page_start_char_index_tbl = {1}
-    local char_offset = 1
-    local current_x = 0
-    local current_y = 0
+local function draw_page(chars, page, font)
     gfx.setFont(font)
-    local max_zh_char_size = gfx.getTextSize("啊") + char_kerning
-    local lineheight = max_zh_char_size * lineheight_factor
-
-    function _linebreak_offset()
-        current_x = 0
-        current_y += lineheight
+    gfx.setImageDrawMode(gfx.kDrawModeCopy)
+    local y = reader_padding.height
+    local stop = reader_page_index_tbl[page + 1] or #line_starts + 1
+    for line = reader_page_index_tbl[page], stop - 1 do
+        local last = (line_starts[line + 1] or #chars + 1) - 1
+        if chars[last] == "\n" then last -= 1 end
+        font:drawText(table.concat(chars, "", line_starts[line], last), reader_padding.width, y)
+        y += line_height
     end
-
-    for key, char in pairs(text_tbl) do
-        if current_y > height - lineheight then
-            current_y = 0
-            table.insert(per_page_start_char_index_tbl, char_offset)
-        end
-
-        if char == "\n" then
-            _linebreak_offset()
-        else
-            if char == " " then  --word break
-                local next_space_index = _findNextSpaceIndex(text_tbl, key)
-                local word_width = 0
-                if next_space_index > 1 and next_space_index > key then
-                    for i = key+1, next_space_index do
-                        word_width += gfx.getTextSize(text_tbl[i]) + char_kerning
-                    end
-                    if current_x + word_width > width - max_zh_char_size then
-                        _linebreak_offset()
-                    end
-                end
-            end
-            
-            current_x += gfx.getTextSize(char) + char_kerning
-        end
-        
-        if current_x > width - max_zh_char_size then
-            _linebreak_offset()
-        end
-
-        char_offset += 1
-    end
-
-    return per_page_start_char_index_tbl
 end
-
------------------
-
 
 function draw_page_indicator(screen_width, width, y)
     gfx.setImageDrawMode(gfx.kDrawModeCopy)
-    gfx.setFont(FONT["font_full_circle_halved"].font)
+    gfx.setFont(FONT["Nontendo_Light"].font)
     local auto_page_indicator_string = ""
     if is_auto_page_turn_on then
         auto_page_indicator_string = "AUTO "..auto_page_turn_sec
@@ -662,66 +589,54 @@ end
 
 function draw_reader(container_width, container_height, rotation, is_glance_mode)
     function _update_reader()
-        local page_index
-        if is_glance_mode then
-            page_index = glance_page_index
-        else
-            page_index = reader_page_index
-        end
-
         local image = gfx.image.new(container_width, container_height)
-        local tbl_to_render = {}
-        if page_index > #reader_page_index_tbl then
-            page_index = #reader_page_index_tbl - 1
-            reader_page_index = #reader_page_index_tbl - 1  --not close env
-        end
-        local start_index = reader_page_index_tbl[page_index]
-        local end_index = start_index+1
-        if page_index == #reader_page_index_tbl then
-            end_index = #reader_tbl_cache.text
-        else
-            end_index = reader_page_index_tbl[page_index +1]
-        end
-        -- print("start_index", start_index, "end_index", end_index)
-        for i=start_index, end_index do
-            table.insert(tbl_to_render, reader_tbl_cache.text[i])
-        end
+        reader_page_index = math.max(1, math.min(reader_page_index, #reader_page_index_tbl))
+        glance_page_index = math.max(1, math.min(glance_page_index, #reader_page_index_tbl))
+        local page_index = is_glance_mode and glance_page_index or reader_page_index
         gfx.pushContext(image)
-            draw_text_area(tbl_to_render, FONT_READER[reader_font_selection].lineheight, 0, FONT_READER[reader_font_selection].font, playdate.graphics.kDrawModeCopy, reader_padding.width, reader_padding.height, container_width-reader_padding.width, container_height)
-            
+            draw_page(reader_tbl_cache.text, page_index, FONT_READER[reader_font_selection].font)
+
             if is_glance_mode then
                 if rotation == 90 then
                     indicator_img.glance_mask_side:draw(0, 1)
                 elseif rotation == 0 then
                     indicator_img.glance_mask:draw(0, 0)
                 end
-                draw_page_indicator_glance(container_width, container_width-reader_padding.width*4, container_height-14)
+                draw_page_indicator_glance(container_width, container_width-reader_padding.width*4, container_height-18)
             else
                 if turn_on_paper_sfx then
                     SFX_paper[math.random(#SFX_paper)]:play()
                 end
-                draw_page_indicator(container_width, container_width-reader_padding.width*4, container_height-14)
+                draw_page_indicator(container_width, container_width-reader_padding.width*4, container_height-18)
             end
         gfx.popContext()
-        reader_sprite:setImage(image:rotatedImage(rotation))
+        reader_sprite:setImage(rotation == 0 and image or image:rotatedImage(rotation))
 
-        page_index_cache[prt_tbl[current_select_file_index]] = page_index
+        if not is_glance_mode then
+            local file = prt_tbl[current_select_file_index]
+            page_index_cache[file] = reader_page_index
+            bookmarks[file] = line_starts[reader_page_index_tbl[reader_page_index]]
+        end
         force_update_reader_render = false
         -- print("page", page_index, "/", #reader_page_index_tbl)
     end
 
     if not draw_reader_init then
         reader_tbl_cache = json.decodeFile(prt_tbl[current_select_file_index])
-        reader_page_index_tbl = calc_text_tbl(reader_tbl_cache.text, FONT_READER[reader_font_selection].lineheight, 0, FONT_READER[reader_font_selection].font, container_width-reader_padding.width*2, container_height-reader_padding.height*1)
+        reader_page_index_tbl = paginate(reader_tbl_cache.text, FONT_READER[reader_font_selection],
+            container_width - reader_padding.width * 2, container_height - reader_padding.height - 18)
         print("load:", prt_tbl[current_select_file_index])
 
-        --load last time page
-        if tableContainsKey(page_index_cache, prt_tbl[current_select_file_index]) then
-            reader_page_index = page_index_cache[prt_tbl[current_select_file_index]]
-        else
-            reader_page_index = 1
+        -- Older saves contain only a page number. Prefer a character offset after reflow.
+        local file = prt_tbl[current_select_file_index]
+        reader_page_index = page_index_cache[file] or 1
+        if bookmarks[file] then
+            for page, line in ipairs(reader_page_index_tbl) do
+                if line_starts[line] > bookmarks[file] then break end
+                reader_page_index = page
+            end
         end
-
+        if is_glance_mode then glance_page_index = reader_page_index end
         _update_reader()
         draw_reader_init = true
     end

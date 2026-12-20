@@ -27,16 +27,22 @@ A ebook reader supports Chinese on Playdate console.
 - 在线版（推荐）：[点击这里使用](https://antonoko.github.io/pocketReaderConverter)。这是一个开源托管的静态页面，不会存储和记录任何您上传的文件；
 - Windows：从 Release 下载 [pocket_reader_convertor_windows.exe](https://github.com/Antonoko/pocket-reader/releases)
 - macOS：从 Release 下载 [pocket_reader_convertor_macos.zip](https://github.com/Antonoko/pocket-reader/releases)
-- 手动挡：如果不想执行可执行文件，可安装 python 后，下载代码仓库中的 convertor/convertor.py，通过 `python convertor.py` 执行转换器；
+- 手动挡：如果不想执行可执行文件，可安装 Python 3.9 或更高版本后，下载完整的 convertor 目录，通过 `python convertor.py` 执行转换器；
 
 2. 打开转换器，根据操作指引，将 txt 文件转换为 PRT 文件；
     - txt 文件内容需要为 utf-8 编码，如果不确定，可以新建一个 txt 后复制原文粘贴保存，默认即为 utf-8 编码了；
 3. 将 PRT 文件拷贝至 Playdate 中的 `Data\com.haru.pocket_reader` 下即可阅读；
 
+### 缺字处理
+
+转换器保留四款正文字体都支持的字符，将缺字转为拼音，例如“龙行龘龘”显示为“龙行【da2】【da2】”。数字表示声调，ü 写作 v。多音字取字典首音，无法识别的字符会替换成 ?。请保留原始 TXT。旧 PRT 需要重新转换才能使用此功能。每卷最多 30,000 个转换后的字符。
+
+网页和桌面版共用 `convertor/pocketReaderConverter/glyphs.js`，转换时无需联网查询。更新字体后，安装 `pypinyin==0.55.0` 并执行 `python convertor/generate_table.py` 重新生成字表。安装 Node.js 后可运行 `python -B convertor/test_conversion.py` 检查两版输出。
+
 ## 其他
 Q： 如何关闭翻页音效？
 
-A：将 playdate 中 `Data\com.haru.pocketreader\data.json` 的 `"turn_on_paper_sfx":true` 更改为`"turn_on_paper_sfx":false`，保存即可。
+A：将 playdate 中 `Data\com.haru.pocket_reader\data.json` 的 `"turn_on_paper_sfx":true` 更改为`"turn_on_paper_sfx":false`，保存即可。
 
 Q： 遇到 bug、且导致应用无法正常启动使用？
 

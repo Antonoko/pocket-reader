@@ -1,1 +1,1 @@
-pyinstaller --onefile --icon=convertor_icon.icns convertor.py
+pyinstaller --onefile --add-data "pocketReaderConverter/glyphs.js:pocketReaderConverter" --icon=convertor_icon.icns convertor.py

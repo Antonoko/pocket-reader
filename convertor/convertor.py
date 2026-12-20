@@ -1,14 +1,13 @@
 import os
 import json
 import sys
+from pathlib import Path
 
 def change_to_script_directory():
     if hasattr(sys, 'frozen'):               #check if the program is running as a PyInstaller bundled executable
         os.chdir(os.path.dirname(sys.executable))   #change dir to the .exe directory
     else:
         os.chdir(os.path.dirname(__file__))  #change dir to .py script directory
-
-change_to_script_directory()
 
 MAX_CHAR_PER_TXT = 30000
 
@@ -17,15 +16,15 @@ def print_title():
     clear_screen()
     print("""
 
-    Pocket Reader 是一款运行在 playdate® 上的中文阅读器。
+    Pocket Reader 是一款运行在 playdate 上的中文阅读器。
 
     本工具可以将 txt 转换为支持阅读的 .PRT 文件（可以先使用 calibre 将电子书转为 txt）
-    接着通过以下步骤导入到 playdate®：
+    接着通过以下步骤导入到 playdate：
 
-    1. 将 playdate® 设置为“数据传输模式”：
+    1. 将 playdate 设置为“数据传输模式”：
         Settings → System → Reboot to Data Disk → 通过数据线连接到电脑上
 
-    2. 将转换完成的 .PRT 文件放于 Data/com.haru.pocketreader 中
+    2. 将转换完成的 .PRT 文件放于 Data/com.haru.pocket_reader 中
           
     3. 退出“数据传输模式”，打开 Pocket Reader 即可阅读
 
@@ -39,39 +38,44 @@ def press_any_key_to_continue():
     input("\n按回车键继续...")
 
 
-def save_dict_as_json_to_path(data: dict, filepath):
-    """将 dict 保存到 json"""
-    with open(filepath, "w", encoding="utf-8") as f:
-        json.dump(data, f)
+def load_glyphs():
+    path = Path(__file__).with_name("pocketReaderConverter") / "glyphs.js"
+    table = json.loads(path.read_text("utf8").split("const glyphs = ", 1)[1].strip().removesuffix(";"))
+    return set(table["supported"]), {
+        char: f"【{reading}】"
+        for reading, chars in table["readings"].items() for char in chars
+    }
 
 
-def read_json_as_dict_from_path(filepath):
-    """从 json 读取 dict"""
-    if not os.path.exists(filepath):
-        return None
-
-    with open(filepath, "r", encoding="utf-8") as f:
-        data = json.load(f)
-    return data
+SUPPORTED, PINYIN = load_glyphs()
+SPACING = {"\t": "    ", "　": "  ", "\xa0": " "}
 
 
-def turn_str_lst(str:str):
-    lst = []
-    str = str.replace("\\n", "嚻")
-    for i in str:
-        lst.append(i)
-
-    lst2 = []
-    for i in lst:
-        if i == "嚻":
-            lst2.append("\\n")
+def convert_text(text):
+    parts, current = [], []
+    replaced = unknown = 0
+    for char in text.removeprefix("\ufeff").replace("\r\n", "\n").replace("\r", "\n"):
+        if char in SUPPORTED:
+            token = char
+        elif char in SPACING:
+            token = SPACING[char]
+        elif char in PINYIN:
+            token = PINYIN[char]
+            replaced += 1
         else:
-            lst2.append(i)
-    return lst2
+            token = "?"
+            unknown += 1
+        if len(current) + len(token) > MAX_CHAR_PER_TXT:
+            parts.append(current)
+            current = []
+        current.extend(token)
+    if not current:
+        raise ValueError("文件内容为空")
+    parts.append(current)
+    return parts, replaced, unknown
 
-# --------------------------------------------------------------------------------------
 
-def json_to_xls():
+def convert_file():
     while(True):
         print_title()
         print(f"""
@@ -88,7 +92,7 @@ def json_to_xls():
 """)
             print(input_txt_filepath)
             press_any_key_to_continue()
-        elif not input_txt_filepath.endswith(".txt"):
+        elif not input_txt_filepath.lower().endswith(".txt"):
             print("""
             似乎文件不是 txt 格式。
 """)
@@ -98,48 +102,14 @@ def json_to_xls():
     
 
     try:
-        with open(input_txt_filepath, 'r', encoding='utf-8') as file:  
-            text = file.read()
-        if len(text) == 0:
-            print("""
-            似乎文本文件为空。
-""")
-            raise FileNotFoundError
-        
-        counter = 0
-        counter_file = 1
-        convert_json = {
-            "text":[]
-        }
-        saved_name_lst = []
-        last_char = ""
-
-        for char in text:
-            convert_json["text"].append(char)
-            counter += 1
-            if counter > MAX_CHAR_PER_TXT:
-                saved_name = os.path.basename(input_txt_filepath).split(".")[0] + "_" + str(counter_file) + ".PRT"
-                save_dict_as_json_to_path(convert_json, saved_name)
-                saved_name_lst.append(saved_name)
-                counter_file += 1
-                counter = 0
-                convert_json = {
-                    "text":[]
-                }
-        
-        if counter_file > 1:
-            saved_name = os.path.basename(input_txt_filepath).split(".")[0] + "_" + str(counter_file) + ".PRT"
-        else:
-            saved_name = os.path.basename(input_txt_filepath).split(".")[0] + ".PRT"
-        save_dict_as_json_to_path(convert_json, saved_name)
-        saved_name_lst.append(saved_name)
-
-        print(f"""
-
-            转换完成！请查看目录下的文件:
-""")
-        for i in saved_name_lst:
-            print(f"            - {i}")
+        path = Path(input_txt_filepath)
+        parts, replaced, unknown = convert_text(path.read_text("utf8"))
+        print(f"已转拼音 {replaced} 字，无法识别并替换为 ? 的字符 {unknown} 个。")
+        for i, part in enumerate(parts, 1):
+            suffix = f"_{i}" if len(parts) > 1 else ""
+            output = Path(f"{path.stem}{suffix}.PRT")
+            output.write_text(json.dumps({"text": part}, ensure_ascii=False, separators=(",", ":")), "utf8")
+            print(f"已保存 {output.resolve()}")
     except Exception as e:
         print(f"转换似乎失败了，报错原因：{e}")
     
@@ -147,5 +117,9 @@ def json_to_xls():
 
 
 if __name__ == "__main__":
-    while(True):
-        json_to_xls()
+    change_to_script_directory()
+    try:
+        while True:
+            convert_file()
+    except (EOFError, KeyboardInterrupt):
+        pass
